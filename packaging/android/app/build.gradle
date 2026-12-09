@@ -1,0 +1,84 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Inputs staged by tools/android/build_apk.sh:
+//   -PpsxJniLibsDir=<dir>        arm64-v8a/libmain.so, libSDL3.so, libc++_shared.so
+//   -PpsxRuntimeAssetsDir=<dir>  runtime/ (game.toml, bios/, mods/, assets/ ...)
+//   -PpsxSdlJavaDir=<dir>        SDL3 android-project/app/src/main/java
+def requiredDir = { String name ->
+    def value = project.findProperty(name)
+    if (!value) {
+        throw new GradleException("Missing -P${name}; build with tools/android/build_apk.sh")
+    }
+    def dir = file(value.toString())
+    if (!dir.isDirectory()) {
+        throw new GradleException("-P${name}=${dir} is not a directory")
+    }
+    return dir
+}
+def jniLibsDir = requiredDir('psxJniLibsDir')
+def runtimeAssetsDir = requiredDir('psxRuntimeAssetsDir')
+def sdlJavaDir = requiredDir('psxSdlJavaDir')
+
+def generatedSdlJava = layout.buildDirectory.dir('generated/sdl-java')
+def prepareSdlJava = tasks.register('prepareSdlJava', Sync) {
+    from sdlJavaDir
+    into generatedSdlJava
+}
+tasks.configureEach {
+    if ((name.startsWith('compile') && name.endsWith('JavaWithJavac')) || name.startsWith('lint')) {
+        dependsOn prepareSdlJava
+    }
+}
+
+def nativeLibraries = ['libmain.so', 'libSDL3.so', 'libc++_shared.so']
+def checkNativeLibraries = tasks.register('checkNativeLibraries') {
+    doLast {
+        nativeLibraries.each { library ->
+            if (!new File(jniLibsDir, "arm64-v8a/${library}").isFile()) {
+                throw new GradleException("Missing arm64-v8a/${library} in ${jniLibsDir}")
+            }
+        }
+        if (!new File(runtimeAssetsDir, 'runtime/game.toml').isFile()) {
+            throw new GradleException("Missing runtime/game.toml in ${runtimeAssetsDir}")
+        }
+    }
+}
+tasks.named('preBuild') { dependsOn checkNativeLibraries }
+
+def psxVersionName = (project.findProperty('psxVersionName') ?: '0.1.0').toString()
+def psxVersionCode = (project.findProperty('psxVersionCode') ?: '1').toString().toInteger()
+
+android {
+    namespace 'io.github.psxrecomp.android'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId project.findProperty('psxApplicationId').toString()
+        manifestPlaceholders = [psxAppLabel: project.findProperty('psxAppLabel').toString()]
+        // First device target: Xiaomi 14. Older platforms lack libc/zlib
+        // symbols the runtime uses (API 28: timespec_get, API 26: uncompress2).
+        minSdk 35
+        targetSdk 35
+        versionCode psxVersionCode
+        versionName psxVersionName
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    sourceSets.main {
+        java.srcDir generatedSdlJava
+        jniLibs.srcDir jniLibsDir
+        assets.srcDir runtimeAssetsDir
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // Extract the libraries to the app's library folder: the runtime hashes
+    // its own image (dladdr) and needs a real file path for it.
+    packaging { jniLibs { useLegacyPackaging = true } }
+    // The runtime data is read once and copied to internal storage; keep the
+    // BIOS and archives byte-exact inside the APK.
+    androidResources { noCompress += ['bin', 'toml', 'json', 'ini', 'txt', 'ttf', 'png'] }
+}
