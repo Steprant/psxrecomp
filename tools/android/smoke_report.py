@@ -16,6 +16,8 @@ except ImportError:  # the report still lists the files, without image checks
 
 PICKER_RGB = (28, 28, 34)     # DiscPickerActivity background
 PROGRAM_RGB = (16, 24, 72)    # smoke program background (homebrew/main.c)
+PRESSED_RGB = (80, 240, 120)  # smoke program: box of a pressed pad button
+TONE_RGB = (255, 200, 60)     # smoke program: tone indicator while keyed on
 
 
 def read_steps(path: Path) -> dict:
@@ -37,7 +39,8 @@ def share(path: Path, rgb, tolerance=14) -> float:
     except OSError:
         return -1.0
     image.thumbnail((360, 360))
-    pixels = list(image.getdata())
+    pixels = list(image.get_flattened_data() if hasattr(image, "get_flattened_data")
+                  else image.getdata())
     near = sum(1 for p in pixels if all(abs(p[i] - rgb[i]) <= tolerance for i in range(3)))
     return near / max(1, len(pixels))
 
@@ -61,14 +64,18 @@ def main() -> int:
     parser.add_argument("--run-url", default="")
     parser.add_argument("--commit", default="")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--print-thumbnails", action="store_true",
+                        help="also print base64 PNG thumbnails of the screenshots")
     args = parser.parse_args()
 
     d = args.smoke_dir
     steps = read_steps(d / "steps.txt")
     device = (d / "device.txt").read_text(errors="replace") if (d / "device.txt").is_file() else ""
     logcat = (d / "logcat.txt").read_text(errors="replace") if (d / "logcat.txt").is_file() else ""
-    runtime_lines = [l for l in logcat.splitlines() if "psxrecomp" in l]
-    crash_lines = [l for l in logcat.splitlines()
+    log_lines = logcat.splitlines()
+    runtime_lines = [l for l in log_lines if re.search(r"\b[VDIWEF]/psxrecomp\s*\(", l)]
+    sdl_lines = [l for l in log_lines if re.search(r"\b[VDIWEF]/SDL[A-Za-z/]*\s*\(", l)]
+    crash_lines = [l for l in log_lines
                    if re.search(r"FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError|SIGSEGV|SIGABRT", l)]
     refused = [l for l in runtime_lines if "start refused" in l or "verification failed" in l]
     audio_lines = [l for l in runtime_lines if re.search(r"audio", l, re.I)]
@@ -77,9 +84,11 @@ def main() -> int:
     program1 = share(d / "game-1.png", PROGRAM_RGB)
     program2 = share(d / "game-2.png", PROGRAM_RGB)
     moving = differ(d / "game-1.png", d / "game-2.png")
+    pressed = share(d / "game-input.png", PRESSED_RGB, tolerance=20)
+    tone = share(d / "game-input.png", TONE_RGB, tolerance=8)
 
     def fmt(x):
-        return "n/d" if x < 0 else f"{x:.0%}"
+        return "n/d" if x < 0 else f"{x:.1%}"
 
     ran = bool(steps)
     rows = []
@@ -108,11 +117,18 @@ def main() -> int:
     rows.append(("Selezione del disco con il file picker", "da verificare",
                  "da verificare su Xiaomi 14",
                  "in emulazione il disco arriva tramite run-as, senza file picker"))
+    rows.append(("Input da tastiera (X tenuto premuto = Croce)",
+                 "ricevuto dal programma" if pressed > 0.001 else
+                 ("non visibile" if pressed >= 0 else "non eseguito"),
+                 "emulazione" if pressed >= 0 else "da verificare",
+                 f"`game-input.png`: riquadro del tasto premuto sul {fmt(pressed)} dei pixel"))
     rows.append(("Gamepad Bluetooth", "da verificare", "da verificare su Xiaomi 14",
                  "l'emulatore non ha un gamepad Bluetooth"))
-    rows.append(("Audio", "da verificare", "da verificare su Xiaomi 14",
-                 "emulatore senza uscita audio; righe audio nel log: "
-                 f"{len(audio_lines)}"))
+    rows.append(("Audio",
+                 "tono avviato dal programma, uscita non ascoltata" if tone > 0.0005 else "da verificare",
+                 "da verificare su Xiaomi 14",
+                 f"indicatore del tono in `game-input.png` sul {fmt(tone)} dei pixel; "
+                 f"l'emulatore gira senza audio; righe audio nel log: {len(audio_lines)}"))
 
     lines = ["# PSXRecomp Android: report del test", ""]
     if args.commit:
@@ -129,9 +145,30 @@ def main() -> int:
     if refused:
         lines += ["## Avvio rifiutato dal runtime", "", "```", *refused[:10], "```", ""]
     lines += ["## Righe del runtime (logcat, tag psxrecomp)", "", "```",
-              *(runtime_lines[:80] or ["(nessuna)"]), "```", ""]
+              *(runtime_lines[:120] or ["(nessuna)"]), "```", ""]
+    lines += ["## Righe di SDL (logcat)", "", "```",
+              *(sdl_lines[:40] or ["(nessuna)"]), "```", ""]
     args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(args.out.read_text(encoding="utf-8"))
+    if args.print_thumbnails and Image is not None:
+        # Small copies of the screenshots in the job log, readable where the
+        # artifact storage is not.
+        import base64
+        import io
+        for name in ("picker.png", "game-1.png", "game-2.png", "game-input.png"):
+            path = d / name
+            if not path.is_file() or path.stat().st_size == 0:
+                continue
+            try:
+                image = Image.open(path).convert("RGB")
+            except OSError:
+                continue
+            image.thumbnail((480, 480))
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG", optimize=True)
+            print(f"THUMBNAIL-BEGIN {name}")
+            print(base64.b64encode(buffer.getvalue()).decode("ascii"))
+            print(f"THUMBNAIL-END {name}")
     return 0
 
 

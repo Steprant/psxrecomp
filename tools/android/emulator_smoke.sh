@@ -5,7 +5,7 @@
 #
 # DISC_DIR holds psxrecomp-smoke.cue/.bin (tools/android/make_smoke_disc.py).
 # Records, in OUT_DIR: device.txt, install.txt, picker.png, game-1.png,
-# game-2.png, logcat.txt and steps.txt (one "stage=result" line per step).
+# game-2.png, game-input.png, logcat.txt and steps.txt (one "stage=result" line per step).
 # Every step runs even when an earlier one fails, so the report shows where
 # the chain stops. The disc is copied with run-as, which needs a debug APK.
 set -u
@@ -50,6 +50,12 @@ sleep 40
 adb exec-out screencap -p > "$OUT/game-1.png" || true
 sleep 5
 adb exec-out screencap -p > "$OUT/game-2.png" || true
+# Hold the keyboard key bound to Cross (default keybinds: X) for 4 s and
+# capture mid-press: the program lights the Cross box and keys its tone on.
+adb shell input keyevent --duration 4000 KEYCODE_X &
+sleep 2
+adb exec-out screencap -p > "$OUT/game-input.png" || true
+wait
 if adb shell pidof "$PKG" > /dev/null 2>&1; then step game_process ok; else step game_process failed; fi
 adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" \
     > "$OUT/activity.txt" 2>&1 || true
