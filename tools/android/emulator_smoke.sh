@@ -25,6 +25,9 @@ adb wait-for-device
 } > "$OUT/device.txt"
 cat "$OUT/device.txt"
 adb logcat -c || true
+# The first immersive screen shows a one-time "Viewing full screen" notice
+# that takes input; mark it as already seen, as after tapping "Got it".
+adb shell settings put secure immersive_mode_confirmations confirmed || true
 
 if adb install -r "$APK" > "$OUT/install.txt" 2>&1; then step install ok; else step install failed; fi
 cat "$OUT/install.txt"
