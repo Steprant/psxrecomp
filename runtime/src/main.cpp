@@ -236,6 +236,9 @@ static constexpr bool kLauncherNativeMouse = false;
 #include <SDL3/SDL_main.h>
 #endif
 #include "psx_sdl_audio.h"
+#if defined(__ANDROID__)
+#include "android_stdio.h"
+#endif
 #if defined(PSX_WEB)
 #include <emscripten/emscripten.h>
 #endif
@@ -2970,6 +2973,15 @@ static std::filesystem::path exe_dir_from_argv(const char* argv0) {
         if (n > 0 && n < (DWORD)(sizeof(buf) / sizeof(buf[0]))) {
             exe_dir = fs::path(std::wstring(buf, buf + n)).parent_path();
         }
+    }
+#endif
+#if defined(__ANDROID__) && defined(PSX_SDL3)
+    // Android runs the runtime as libmain.so inside app_process, so argv[0]
+    // names no folder of ours. The app extracts the runtime files (game.toml,
+    // BIOS, mods, assets) to <internal storage>/runtime and keeps them there.
+    if (exe_dir.empty()) {
+        const char* internal = SDL_GetAndroidInternalStoragePath();
+        if (internal && internal[0]) exe_dir = fs::path(internal) / "runtime";
     }
 #endif
     // Inside an AppImage the binary lives in a read-only mount and argv[0] can
@@ -19947,6 +19959,10 @@ static const PsxRuntimeMenuHost kRuntimeMenuHost = {
 };
 
 int main(int argc, char** argv) {
+#if defined(__ANDROID__)
+    /* Android drops stdout/stderr; send the runtime's reports to logcat. */
+    android_stdio_to_logcat();
+#endif
     psx_disc_warning_set("");
     g_main_argc = argc;
     g_main_argv = argv;

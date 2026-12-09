@@ -1,0 +1,128 @@
+# Builds the arm64-v8a debug test APK of PSXRecomp and smoke-tests it.
+#
+# The APK runs OpenBIOS and an original homebrew test program
+# (tests/android_smoke/homebrew, disc built by tools/android/make_smoke_disc.py);
+# no retail BIOS or game data is involved. The emulator step records what it
+# can observe; the uploaded artifact holds only the APK and the report.
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['steprant/android-arm64-fibers']
+    paths:
+      - '.github/workflows/android-apk.yml'
+      - 'cmake/**'
+      - 'packaging/android/**'
+      - 'runtime/**'
+      - 'recompiler/**'
+      - 'tests/android_smoke/**'
+      - 'tools/android/**'
+      - 'tools/title.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: 28.2.13676358
+  APP_ID: io.github.steprant.psxrecomp.smoketest
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Install the pinned Android toolchain
+        run: sdkmanager "ndk;${NDK_VERSION}" 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Install host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache python3-pil \
+            gcc-mipsel-linux-gnu binutils-mipsel-linux-gnu mame-tools
+
+      - name: Build the homebrew test disc
+        run: python3 tools/android/make_smoke_disc.py --out-dir "$RUNNER_TEMP/smoke"
+
+      - name: Create the smoke-test title
+        run: |
+          set -euo pipefail
+          git config --global user.name "ci"
+          git config --global user.email "ci@localhost"
+          mkdir -p "$RUNNER_TEMP/title"
+          ln -s "$GITHUB_WORKSPACE" "$RUNNER_TEMP/title/psxrecomp"
+          python3 tools/title.py add --project-root "$RUNNER_TEMP/title" \
+            --disc "$RUNNER_TEMP/smoke/psxrecomp-smoke.cue"
+
+      - name: Build the APK
+        id: build
+        run: |
+          bash tools/android/build_apk.sh --title "$RUNNER_TEMP/title" \
+            --disc "$RUNNER_TEMP/smoke/psxrecomp-smoke.cue" \
+            --ndk "$ANDROID_HOME/ndk/$NDK_VERSION" --api 35 --jobs 4 \
+            --name psxrecomp-smoketest --out "$RUNNER_TEMP/out"
+
+      - name: Enable KVM for the emulator
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Smoke-test in the emulator (x86_64 image with arm64 translation)
+        if: always() && steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 40
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash tools/android/emulator_smoke.sh "${{ runner.temp }}/out/psxrecomp-smoketest-arm64-v8a-debug.apk" "${{ runner.temp }}/smoke" "${{ env.APP_ID }}" "${{ runner.temp }}/emulator"
+
+      - name: Write the report
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/artifact/report" "$RUNNER_TEMP/emulator"
+          python3 tools/android/smoke_report.py \
+            --smoke-dir "$RUNNER_TEMP/emulator" \
+            --build "${{ steps.build.outcome == 'success' && 'ok' || 'failed' }}" \
+            --apk psxrecomp-smoketest-arm64-v8a-debug.apk \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --commit "${{ github.sha }}" \
+            --out "$RUNNER_TEMP/artifact/report/report.md" --print-thumbnails
+          for f in picker.png docs-1.png picker-game.png game-1.png game-2.png game-input.png logcat.txt device.txt install.txt; do
+            [ -f "$RUNNER_TEMP/emulator/$f" ] && cp "$RUNNER_TEMP/emulator/$f" "$RUNNER_TEMP/artifact/report/"
+          done
+          if [ -f "$RUNNER_TEMP/out/psxrecomp-smoketest-arm64-v8a-debug.apk" ]; then
+            cp "$RUNNER_TEMP/out/psxrecomp-smoketest-arm64-v8a-debug.apk" "$RUNNER_TEMP/artifact/"
+          fi
+          cat "$RUNNER_TEMP/artifact/report/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: psxrecomp-android-smoketest
+          path: ${{ runner.temp }}/artifact
+          if-no-files-found: error

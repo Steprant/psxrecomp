@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picker_title">PSXRecomp</string>
+    <string name="picker_hint">Choose a disc image: a .chd file, or a .cue together with its .bin files.</string>
+    <string name="picker_button">Choose disc</string>
+    <string name="picker_copying">Copying the disc…</string>
+    <string name="picker_preparing">Preparing runtime files…</string>
+    <string name="picker_error_missing_bin">The .cue refers to %1$s, which was not selected. Select the .cue together with all its .bin files.</string>
+    <string name="picker_error_no_disc">Select a .chd file, or a .cue with its .bin files.</string>
+    <string name="picker_error_io">Could not copy the disc: %1$s</string>
+    <string name="picker_error_runtime">Could not prepare the runtime files: %1$s</string>
+</resources>

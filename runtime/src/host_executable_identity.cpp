@@ -18,6 +18,8 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#elif defined(__ANDROID__)
+#include <dlfcn.h>
 #endif
 
 namespace {
@@ -34,6 +36,13 @@ bool image_digest(uint8_t out[32]) {
         if (path.size()>=32768) return false;
         path.resize(path.size()*2);
     }
+#elif defined(__ANDROID__)
+    // /proc/self/exe is app_process here; the runtime image is the shared
+    // library that holds this function (extracted to the app's library folder).
+    Dl_info info{};
+    if (!dladdr(reinterpret_cast<const void*>(&image_digest),&info) || !info.dli_fname)
+        return false;
+    return psx_sha256_file(std::filesystem::path(info.dli_fname),out)==PsxFileHashResult::Ok;
 #elif defined(__linux__)
     // Open this procfs anchor directly: resolving its symlink to a pathname
     // would hash a replacement if the executable was renamed/unlinked.
