@@ -16,6 +16,10 @@
         android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
+        <!-- Read by SDLActivity into the native environment before SDL_main:
+             keep the SDL window in landscape like the activities. -->
+        <meta-data android:name="SDL_ENV.SDL_ORIENTATIONS" android:value="LandscapeLeft LandscapeRight" />
+
         <!-- Chooses the disc and starts the runtime. -->
         <activity
             android:name=".DiscPickerActivity"

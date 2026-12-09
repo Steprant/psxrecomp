@@ -5,7 +5,7 @@
 #
 # DISC_DIR holds psxrecomp-smoke.cue/.bin (tools/android/make_smoke_disc.py).
 # Records, in OUT_DIR: device.txt, install.txt, picker.png, game-1.png,
-# game-2.png, game-input.png, logcat.txt and steps.txt (one "stage=result" line per step).
+# game-2.png, game-input.png, docs-1.png, picker-game.png, logcat.txt and steps.txt (one "stage=result" line per step).
 # Every step runs even when an earlier one fails, so the report shows where
 # the chain stops. The disc is copied with run-as, which needs a debug APK.
 set -u
@@ -33,6 +33,31 @@ adb shell am start -W -n "$PICKER" > "$OUT/start-picker.txt" 2>&1
 sleep 10
 adb exec-out screencap -p > "$OUT/picker.png" || true
 if adb shell pidof "$PKG" > /dev/null 2>&1; then step launch ok; else step launch failed; fi
+
+# File picker with the CHD: drive DocumentsUI through uiautomator.
+TOOLS="$(cd "$(dirname "$0")" && pwd)"
+adb push "$DISC_DIR/psxrecomp-smoke.chd" /sdcard/Download/psxrecomp-smoke.chd > /dev/null 2>&1
+tap() {
+    local xy
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+    adb pull /sdcard/ui.xml "$OUT/ui.xml" > /dev/null 2>&1 || return 1
+    xy="$(python3 "$TOOLS/ui_find.py" "$OUT/ui.xml" "$1")" || return 1
+    adb shell input tap $xy
+}
+picked=failed
+if tap '^choose disc$'; then
+    sleep 5
+    adb exec-out screencap -p > "$OUT/docs-1.png" || true
+    if ! tap '^psxrecomp-smoke\.chd$'; then
+        tap '^show roots$' && sleep 2 && tap '^downloads?$' && sleep 3 && tap '^psxrecomp-smoke\.chd$'
+    fi && picked=ok
+    sleep 2
+    # Multiple selection may hold the item until Select is pressed.
+    tap '^select$' || true
+fi
+step picker_select "$picked"
+sleep 40
+adb exec-out screencap -p > "$OUT/picker-game.png" || true
 
 adb shell am force-stop "$PKG"
 copied=ok

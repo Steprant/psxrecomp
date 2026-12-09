@@ -84,6 +84,7 @@ def main() -> int:
     program1 = share(d / "game-1.png", PROGRAM_RGB)
     program2 = share(d / "game-2.png", PROGRAM_RGB)
     moving = differ(d / "game-1.png", d / "game-2.png")
+    picked_program = share(d / "picker-game.png", PROGRAM_RGB)
     pressed = share(d / "game-input.png", PRESSED_RGB, tolerance=20)
     tone = share(d / "game-input.png", TONE_RGB, tolerance=8)
 
@@ -114,9 +115,13 @@ def main() -> int:
                  "emulazione" if ran else "da verificare su Xiaomi 14",
                  f"`game-1.png`/`game-2.png`: sfondo del programma {fmt(program1)} e {fmt(program2)}, "
                  f"immagini {'diverse (contatore in avanzamento)' if moving else 'uguali'}"))
-    rows.append(("Selezione del disco con il file picker", "da verificare",
-                 "da verificare su Xiaomi 14",
-                 "in emulazione il disco arriva tramite run-as, senza file picker"))
+    picker_flow = steps.get("picker_select") == "ok" and picked_program >= 0.20
+    rows.append(("Selezione del disco con il file picker (CHD)",
+                 "riuscita, il programma parte" if picker_flow else
+                 ("non riuscita" if "picker_select" in steps else "non eseguita"),
+                 "emulazione" if "picker_select" in steps else "da verificare su Xiaomi 14",
+                 f"DocumentsUI guidato con uiautomator (`docs-1.png`); `picker-game.png`: "
+                 f"sfondo del programma {fmt(picked_program)}. Il percorso CUE/BIN passa da run-as"))
     rows.append(("Input da tastiera (X tenuto premuto = Croce)",
                  "ricevuto dal programma" if pressed > 0.001 else
                  ("non visibile" if pressed >= 0 else "non eseguito"),
@@ -155,7 +160,8 @@ def main() -> int:
         # artifact storage is not.
         import base64
         import io
-        for name in ("picker.png", "game-1.png", "game-2.png", "game-input.png"):
+        for name in ("picker.png", "docs-1.png", "picker-game.png", "game-1.png",
+                     "game-2.png", "game-input.png"):
             path = d / name
             if not path.is_file() or path.stat().st_size == 0:
                 continue

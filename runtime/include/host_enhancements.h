@@ -109,7 +109,12 @@ typedef struct PsxHostResolution {
 #define PSX_HOST_ENH_STRENGTH_DEFAULT 50
 #define PSX_HOST_ENH_REWIND_DEPTH_DEFAULT 50
 #define PSX_HOST_ENH_REWIND_INTERVAL_DEFAULT 15
+#if defined(__ANDROID__)
+/* Android renders in software for now: the original resolution by default. */
+#define PSX_HOST_ENH_RESOLUTION_DEFAULT PSX_IR_NATIVE
+#else
 #define PSX_HOST_ENH_RESOLUTION_DEFAULT PSX_IR_SCALE(4)
+#endif
 
 /* The effective look: the baseline, with every part a saved setting names
  * replaced. Pure. */

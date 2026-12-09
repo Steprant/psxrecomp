@@ -112,7 +112,7 @@ jobs:
             --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             --commit "${{ github.sha }}" \
             --out "$RUNNER_TEMP/artifact/report/report.md" --print-thumbnails
-          for f in picker.png game-1.png game-2.png game-input.png logcat.txt device.txt install.txt; do
+          for f in picker.png docs-1.png picker-game.png game-1.png game-2.png game-input.png logcat.txt device.txt install.txt; do
             [ -f "$RUNNER_TEMP/emulator/$f" ] && cp "$RUNNER_TEMP/emulator/$f" "$RUNNER_TEMP/artifact/report/"
           done
           if [ -f "$RUNNER_TEMP/out/psxrecomp-smoketest-arm64-v8a-debug.apk" ]; then
