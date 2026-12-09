@@ -3,6 +3,7 @@
 #
 #   tools/android/build_apk.sh --title DIR --disc CUE_OR_CHD --out DIR
 #                              [--ndk DIR] [--api N] [--jobs N] [--name NAME]
+#                              [--app-id ID] [--label LABEL] [--version X.Y.Z]
 #
 # 1. generates the title's C from the disc on the host (tools/title.py generate),
 # 2. cross-builds the runtime as libmain.so with the NDK (software renderer
@@ -14,6 +15,7 @@ set -euo pipefail
 
 ENGINE="$(cd "$(dirname "$0")/../.." && pwd)"
 TITLE="" DISC="" OUT="" API=35 JOBS="$(nproc)" NAME="psxrecomp"
+APP_ID="" LABEL="" VERSION="0.1.0"
 NDK="${ANDROID_NDK_HOME:-${ANDROID_HOME:-}/ndk/28.2.13676358}"
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -24,6 +26,9 @@ while [ $# -gt 0 ]; do
         --api)   API="$2"; shift 2 ;;
         --jobs)  JOBS="$2"; shift 2 ;;
         --name)  NAME="$2"; shift 2 ;;
+        --app-id) APP_ID="$2"; shift 2 ;;
+        --label) LABEL="$2"; shift 2 ;;
+        --version) VERSION="$2"; shift 2 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -82,10 +87,15 @@ SDL_JAVA="$SDL_SOURCE/android-project/app/src/main/java"
 echo "== assemble the debug APK"
 (
     cd "$ENGINE/packaging/android"
+    identity=()
+    [ -n "$APP_ID" ] && identity+=("-PpsxApplicationId=$APP_ID")
+    [ -n "$LABEL" ] && identity+=("-PpsxAppLabel=$LABEL")
     ./gradlew --no-daemon --stacktrace assembleDebug \
         -PpsxJniLibsDir="$STAGE/jniLibs" \
         -PpsxRuntimeAssetsDir="$STAGE/assets" \
-        -PpsxSdlJavaDir="$SDL_JAVA"
+        -PpsxSdlJavaDir="$SDL_JAVA" \
+        -PpsxVersionName="$VERSION" \
+        "${identity[@]}"
 )
 cp "$ENGINE/packaging/android/app/build/outputs/apk/debug/app-debug.apk" \
    "$OUT/$NAME-arm64-v8a-debug.apk"

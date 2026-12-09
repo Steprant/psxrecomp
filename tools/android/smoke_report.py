@@ -87,6 +87,7 @@ def main() -> int:
     picked_program = share(d / "picker-game.png", PROGRAM_RGB)
     pressed = share(d / "game-input.png", PRESSED_RGB, tolerance=20)
     tone = share(d / "game-input.png", TONE_RGB, tolerance=8)
+    touched = share(d / "game-touch.png", PRESSED_RGB, tolerance=20)
 
     def fmt(x):
         return "n/d" if x < 0 else f"{x:.1%}"
@@ -127,6 +128,11 @@ def main() -> int:
                  ("non visibile" if pressed >= 0 else "non eseguito"),
                  "emulazione" if pressed >= 0 else "da verificare",
                  f"`game-input.png`: riquadro del tasto premuto sul {fmt(pressed)} dei pixel"))
+    rows.append(("Tasti a schermo (Croce tenuta premuta)",
+                 "ricevuto dal programma" if touched > 0.001 else
+                 ("non visibile" if touched >= 0 else "non eseguito"),
+                 "emulazione" if touched >= 0 else "da verificare",
+                 f"`game-touch.png`: riquadro del tasto premuto sul {fmt(touched)} dei pixel"))
     rows.append(("Gamepad Bluetooth", "da verificare", "da verificare su Xiaomi 14",
                  "l'emulatore non ha un gamepad Bluetooth"))
     rows.append(("Audio",
@@ -161,7 +167,7 @@ def main() -> int:
         import base64
         import io
         for name in ("picker.png", "docs-1.png", "picker-game.png", "game-1.png",
-                     "game-2.png", "game-input.png"):
+                     "game-2.png", "game-input.png", "game-touch.png"):
             path = d / name
             if not path.is_file() or path.stat().st_size == 0:
                 continue
