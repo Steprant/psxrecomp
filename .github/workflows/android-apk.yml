@@ -126,3 +126,35 @@ jobs:
           name: psxrecomp-android-smoketest
           path: ${{ runner.temp }}/artifact
           if-no-files-found: error
+
+  # One rolling draft release with the latest test APK, so it can be
+  # downloaded and installed directly on a phone. Earlier test drafts are
+  # deleted; published releases are never touched.
+  draft:
+    needs: apk
+    if: needs.apk.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: psxrecomp-android-smoketest
+          path: art
+
+      - name: Replace the test draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd art
+          apk=psxrecomp-smoketest-arm64-v8a-debug.apk
+          [ -f "$apk" ] || { echo "::error::no APK in the artifact"; exit 1; }
+          sha256sum "$apk" > "$apk.sha256"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            -q '.[] | select(.draft and (.tag_name | startswith("android-smoketest-"))) | .id' |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+          gh release create "android-smoketest-${{ github.run_number }}" --repo "$GITHUB_REPOSITORY" \
+            --draft --prerelease --target "$GITHUB_SHA" \
+            --title "PSXRecomp Android test APK (run ${{ github.run_id }})" \
+            --notes-file report/report.md "$apk" "$apk.sha256"
