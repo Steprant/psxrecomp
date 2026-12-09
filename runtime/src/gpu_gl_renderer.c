@@ -119,6 +119,13 @@
 #else
 #include <SDL_opengl.h>
 #endif
+#if defined(__ANDROID__)
+/* Android exports OpenGL ES only (libGLESv3). Two direct calls here have
+ * desktop-only names: glClearDepth is GLES glClearDepthf, and glGetTexImage
+ * has no GLES form (stereo_dump reads the texture through a framebuffer). */
+void glClearDepthf(GLfloat depth);
+#define glClearDepth(depth) glClearDepthf((GLfloat)(depth))
+#endif
 #include <limits.h>
 #include <math.h>
 #include <stddef.h>
@@ -8713,6 +8720,32 @@ uint32_t gl_renderer_stereo_capture_records(GLRenderStereoCapture *out, uint32_t
     memcpy(out, s_stereo_captures, count * sizeof *out);
     return count;
 }
+#if defined(__ANDROID__)
+/* GLES replacement for glGetTexImage(GL_RGB, GL_UNSIGNED_BYTE): attach the
+ * texture to a temporary framebuffer and read it back. Rows keep glGetTexImage's
+ * bottom-up order. Returns 0 when the readback cannot be done. */
+static int gles_read_texture_rgb(GLuint tex, int w, int h, uint8_t *rgb) {
+    size_t pixels = (size_t)w * (size_t)h;
+    uint8_t *rgba = (uint8_t *)malloc(pixels * 4u);
+    GLint previous = 0;
+    GLuint fbo = 0;
+    int ok;
+    if (!rgba) return 0;
+    glGetIntegerv(0x8CA6 /* GL_FRAMEBUFFER_BINDING */, &previous);
+    p_glGenFramebuffers(1, &fbo);
+    p_glBindFramebuffer(PSXGL_FRAMEBUFFER, fbo);
+    p_glFramebufferTexture2D(PSXGL_FRAMEBUFFER, PSXGL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    ok = p_glCheckFramebufferStatus(PSXGL_FRAMEBUFFER) == PSXGL_FRAMEBUFFER_COMPLETE;
+    if (ok) {
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        for (size_t i = 0; i < pixels; i++) memcpy(rgb + i * 3u, rgba + i * 4u, 3u);
+    }
+    p_glBindFramebuffer(PSXGL_FRAMEBUFFER, (GLuint)previous);
+    p_glDeleteFramebuffers(1, &fbo);
+    free(rgba);
+    return ok;
+}
+#endif
 static void stereo_dump(const StereoPair *p) {
     int w = p->tw[0], h = p->th[0];
     size_t n = (size_t)w * h * 3u;
@@ -8722,8 +8755,16 @@ static void stereo_dump(const StereoPair *p) {
     if (!rgb || !sbs) { free(rgb); free(sbs); return; }
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     for (int eye = 0; eye < 2; eye++) {
+#if defined(__ANDROID__)
+        if (!gles_read_texture_rgb(p->tex[eye], w, h, rgb + eye * n)) {
+            free(rgb);
+            free(sbs);
+            return;
+        }
+#else
         glBindTexture(GL_TEXTURE_2D, p->tex[eye]);
         glGetTexImage(GL_TEXTURE_2D, 0, GL_RGB, GL_UNSIGNED_BYTE, rgb + eye * n);
+#endif
         snprintf(path, sizeof path, "%s/p%06llu_%s.png", s_stereo_dump_dir,
                  (unsigned long long)p->id, eye ? "right" : "left");
         f = fopen(path, "wb");

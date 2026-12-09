@@ -303,8 +303,15 @@ if(_psx_sdl_backend STREQUAL "SDL3")
         # The fetched dependency is private to this build, so link it directly
         # instead of producing an SDL3 DLL that would need platform-specific
         # staging beside every generated game executable.
-        set(SDL_SHARED OFF CACHE BOOL "Build SDL3 shared library" FORCE)
-        set(SDL_STATIC ON CACHE BOOL "Build SDL3 static library" FORCE)
+        if(ANDROID)
+            # SDLActivity loads libSDL3.so and then libmain.so (the runtime);
+            # SDL's JNI entry points live in the shared library it loads first.
+            set(SDL_SHARED ON CACHE BOOL "Build SDL3 shared library" FORCE)
+            set(SDL_STATIC OFF CACHE BOOL "Build SDL3 static library" FORCE)
+        else()
+            set(SDL_SHARED OFF CACHE BOOL "Build SDL3 shared library" FORCE)
+            set(SDL_STATIC ON CACHE BOOL "Build SDL3 static library" FORCE)
+        endif()
         set(SDL_TEST_LIBRARY OFF CACHE BOOL "Build SDL3 test library" FORCE)
         set(SDL_TESTS OFF CACHE BOOL "Build SDL3 tests" FORCE)
         set(SDL_EXAMPLES OFF CACHE BOOL "Build SDL3 examples" FORCE)
@@ -775,6 +782,11 @@ if(PSX_NETPLAY
 else()
     set(PSXRECOMP_HAS_LOBBY_CLIENT FALSE)
     set(PSXRECOMP_LOBBY_INCLUDE_DIR "")
+endif()
+
+if(ANDROID)
+    # Android discards native stdout/stderr: forward them to logcat.
+    list(APPEND PSXRECOMP_RUNTIME_SOURCES ${PSXRECOMP_ROOT}/runtime/src/android_stdio.c)
 endif()
 
 # Generated overlay_codegen_hash.h lives in this build tree, never in the
@@ -1882,12 +1894,23 @@ function(psxrecomp_add_runtime_target target)
         list(APPEND PSXRT_EXCLUDE_BUILTIN_MODS psx.integration.debug-server)
         list(REMOVE_DUPLICATES PSXRT_EXCLUDE_BUILTIN_MODS)
     endif()
-    add_executable(${target}
-        ${PSXRECOMP_RUNTIME_SOURCES}
-        ${mode_source}
-        ${generated_sources}
-        ${PSXRT_EXTRAS_SOURCES}
-    )
+    if(ANDROID)
+        # Android starts native code from SDLActivity: the runtime is the shared
+        # library libmain.so and SDL_main.h renames main() to SDL_main().
+        add_library(${target} SHARED
+            ${PSXRECOMP_RUNTIME_SOURCES}
+            ${mode_source}
+            ${generated_sources}
+            ${PSXRT_EXTRAS_SOURCES}
+        )
+    else()
+        add_executable(${target}
+            ${PSXRECOMP_RUNTIME_SOURCES}
+            ${mode_source}
+            ${generated_sources}
+            ${PSXRT_EXTRAS_SOURCES}
+        )
+    endif()
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         # These runtime adapters use the legacy header-only fmt copy. Its
         # compile-time parser forms an end-iterator reference, rejected by
@@ -2066,6 +2089,9 @@ function(psxrecomp_add_runtime_target target)
         set(_psxrt_overlay_flavor 2)
     else()
         set(_psxrt_overlay_flavor 0)
+    endif()
+    if(ANDROID)
+        set(_psxrt_exe_name main)
     endif()
     set_target_properties(${target} PROPERTIES OUTPUT_NAME "${_psxrt_exe_name}")
 
@@ -2678,6 +2704,12 @@ function(psxrecomp_add_runtime_target target)
         if(CMAKE_DL_LIBS)
             target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
         endif()
+        if(ANDROID)
+            # Android provides OpenGL ES only: gpu_gl_renderer.c maps its few
+            # desktop-only calls to GLES 3 and the runtime renders in software
+            # by default (the GLES shader path is separate work).
+            target_link_libraries(${target} PRIVATE GLESv3 EGL android log)
+        endif()
         # GL for gpu_gl_renderer.c. Do NOT hardcode OpenGL::GL: FindOpenGL
         # reports OpenGL as found on a GLVND host that has libOpenGL.so but no
         # legacy libGL.so / glx.h (Steam Deck), yet never creates that target —
@@ -2687,7 +2719,8 @@ function(psxrecomp_add_runtime_target target)
            AND RECOMP_UI_ROOT AND EXISTS "${RECOMP_UI_ROOT}/cmake/recomp_gl.cmake")
             include("${RECOMP_UI_ROOT}/cmake/recomp_gl.cmake")
         endif()
-        if(COMMAND recomp_resolve_gl)
+        if(ANDROID)
+        elseif(COMMAND recomp_resolve_gl)
             recomp_resolve_gl(_psx_gl_target)
             target_link_libraries(${target} PRIVATE ${_psx_gl_target})
         else()

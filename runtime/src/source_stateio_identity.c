@@ -1,3 +1,6 @@
+#if defined(__ANDROID__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE /* Dl_info and dladdr */
+#endif
 /* source_stateio_identity.c: checkpoint identity dimensions.
  *
  * Its own translation unit so it can include <windows.h> for the executable
@@ -17,6 +20,9 @@
 #  include <unistd.h>
 #  if defined(__APPLE__)
 #    include <mach-o/dyld.h>
+#  endif
+#  if defined(__ANDROID__)
+#    include <dlfcn.h>
 #  endif
 extern char **environ;
 #  define PSX_ENVIRON ((const char *const *)environ)
@@ -60,6 +66,12 @@ int source_stateio_exe_sha256(char out[65]) {
 #elif defined(__APPLE__)
     uint32_t n = (uint32_t)sizeof path;
     if (_NSGetExecutablePath(path, &n) != 0) { out[0] = '\0'; return 0; }
+#elif defined(__ANDROID__)
+    /* The runtime is libmain.so inside app_process: hash that library. */
+    Dl_info info;
+    if (!dladdr((const void *)&source_stateio_exe_sha256, &info) || !info.dli_fname ||
+        strlen(info.dli_fname) >= sizeof path) { out[0] = '\0'; return 0; }
+    memcpy(path, info.dli_fname, strlen(info.dli_fname) + 1);
 #else
     ssize_t n = readlink("/proc/self/exe", path, sizeof path - 1);
     if (n <= 0 || (size_t)n >= sizeof path) { out[0] = '\0'; return 0; }

@@ -85,14 +85,26 @@ function(psxrecomp_generate_bios stem out_dir)
     set(_args -S "${PSXRECOMP_ROOT}/recompiler" -B "${_build}"
         -G "${CMAKE_GENERATOR}" -DCMAKE_BUILD_TYPE=Release
         -DBUILD_TESTING=OFF -DPSXRECOMP_ENABLE_CHD=OFF
-        "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
-        "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
         "-DRECOMP_SHARED_CORE_ROOT=${RECOMP_SHARED_CORE_ROOT}")
+    if(CMAKE_CROSSCOMPILING)
+        # The emitter runs on the build host during configure. A cross build
+        # (Android) compiles it with the host compilers, never the target
+        # toolchain, whose binaries the host cannot execute.
+        set(PSXRECOMP_HOST_C_COMPILER "cc" CACHE STRING
+            "Host C compiler for build-time tools when cross-compiling")
+        set(PSXRECOMP_HOST_CXX_COMPILER "c++" CACHE STRING
+            "Host C++ compiler for build-time tools when cross-compiling")
+        list(APPEND _args "-DCMAKE_C_COMPILER=${PSXRECOMP_HOST_C_COMPILER}"
+                          "-DCMAKE_CXX_COMPILER=${PSXRECOMP_HOST_CXX_COMPILER}")
+    else()
+        list(APPEND _args "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
+                          "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}")
+        if(CMAKE_TOOLCHAIN_FILE)
+            list(APPEND _args "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
+        endif()
+    endif()
     if(CMAKE_MAKE_PROGRAM)
         list(APPEND _args "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}")
-    endif()
-    if(CMAKE_TOOLCHAIN_FILE)
-        list(APPEND _args "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
     endif()
     execute_process(COMMAND "${CMAKE_COMMAND}" ${_args}
         RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _error)
